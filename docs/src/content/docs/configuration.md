@@ -93,6 +93,10 @@ One console owns a database. A second `0security --headless` on the same databas
 
 The database is a SQLite file in rollback-journal mode. The npm package serializes processes with a `0.db.lock` directory, so a process that finds the file busy waits up to 5 seconds and then fails with `database is locked`. Processes that open the file at the same moment do not corrupt it. Several processes writing in a loop can run out of that wait.
 
+This holds for any number of 0 processes of the npm package on one `HOME`, such as parallel `0security scan` runs, and it holds when they reach the file by different names, including a symlink to `0.db` (such as a `ZERO_DB_PATH` that points at a link). The lock is taken on the real file, so every name shares it. A test starts six processes that write scans and findings together, half of them through a symlink, and checks that no row is lost and `PRAGMA integrity_check` returns `ok`. Nothing moves, repairs or deletes a database that another process has open: `config db repair` and `config db reset` refuse while any process has it open. Small state files in `~/.0` (settings, credentials, the engine identity, the access note) are replaced whole, so a second process never reads half a file. Two processes that save the same settings at the same moment still end with one of the two versions, not a mix.
+
+The wait is the limit. A process that holds the database for more than 5 seconds makes the others fail with `database is locked`, so a heavy parallel run is serialized on the database and each process retries. For many parallel runs, give each its own `HOME` or `--db-path`.
+
 These break the file. Do none of them:
 
 - Copy `0.db` or a whole `HOME` while a console or scan is running. Copy it after the process exits.
@@ -301,7 +305,7 @@ PostHog discards IP addresses, and 0security disables GeoIP lookup. To get a new
 
 Lifecycle events (this includes `scan_finished`) are not sent for `--help`, `--version`, `help`, shell completion, or the `config`, `reports` and `workbench` commands. They are also not sent in CI (`CI` set) or with machine output (`--json`, `--format json`, `ZERO_LOG_FORMAT=json`), because the notice is not shown there. To send them anyway, run `0security config set analyticsLevel usage`.
 
-`DO_NOT_TRACK=1` stops every event. So does `ZERO_NO_EGRESS=1`.
+`DO_NOT_TRACK=1` stops every event. Nothing else does: not `ZERO_NO_EGRESS`, `ZERO_ENTERPRISE`, `ZERO_OFFLINE` or `ZERO_NO_TELEMETRY`.
 
 
 ### What is never collected
@@ -331,12 +335,12 @@ A report contains the error class (for example `TypeError`), the 0security versi
 
 ### Opt out of telemetry
 
-`DO_NOT_TRACK=1` is the switch. `ZERO_NO_EGRESS=1` also turns telemetry off. Both beat every saved setting.
+`DO_NOT_TRACK=1` is the one environment switch. It beats every saved setting.
 
 | How | Effect |
 | --- | --- |
 | `DO_NOT_TRACK=1` | Turns off usage metrics, lifecycle events and crash reports. Any value except empty, `0`, `false` or `no` counts. An organization can set it for every operator, and it overrides each person's settings. |
-| `ZERO_NO_EGRESS=1` | No-egress mode. It turns off telemetry, lifecycle events, crash reports, update checks, model catalog and price lookups, web search, remote extension sources and the other third-party calls. Project settings cannot change it. `ZERO_ENTERPRISE=1` is an alias with the same effect. See [Data flow and no-egress mode](/data-flow/). |
+| `ZERO_NO_EGRESS=1` | Not a telemetry switch. The no-egress mode turns off update checks, model catalog and price lookups, web search, remote extension sources and the other third-party calls, but not telemetry or crash reports. Set `DO_NOT_TRACK=1` as well on a no-egress install. `ZERO_ENTERPRISE=1` is an alias. See [Data flow and no-egress mode](/data-flow/). |
 | `0security config set analyticsLevel off` | Turns off usage metrics and lifecycle events. |
 | `0security config set diagnosticReporting off` | Turns off crash reports. Use `ask` to review each one first. |
 | Browser app, Settings, Privacy | The same two switches. |

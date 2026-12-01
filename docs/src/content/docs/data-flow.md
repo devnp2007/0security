@@ -7,7 +7,7 @@ This page lists every place 0 can send data off the computer it runs on. It exis
 
 ## What leaves your machine
 
-Your code stays on your machine. 0 sends what you choose to your model provider. By default it also sends anonymous usage counts and lifecycle events (first run, which command ran, an update, an error exit) and crash reports, and it checks GitHub for updates. `DO_NOT_TRACK=1` stops the telemetry and crash reports. `ZERO_NO_UPDATE_CHECK=1` stops the update check. `ZERO_NO_EGRESS=1` is the no-egress mode below. It blocks every automatic outbound call, including telemetry, lifecycle events and crash reports.
+Your code stays on your machine. 0 sends what you choose to your model provider. By default it also sends anonymous usage counts and lifecycle events (first run, which command ran, an update, an error exit) and crash reports, and it checks GitHub for updates. `DO_NOT_TRACK=1` stops the telemetry and crash reports. `ZERO_NO_UPDATE_CHECK=1` stops the update check. `ZERO_NO_EGRESS=1` is the no-egress mode below. It blocks every automatic third-party call except telemetry and crash reports, which only `DO_NOT_TRACK=1` stops. Set both on a no-egress install.
 
 ## No-egress mode
 
@@ -19,11 +19,12 @@ export ZERO_NO_EGRESS=1
 
 Any value except empty, `0`, `false` or `no` turns it on. `ZERO_ENTERPRISE` is the original name of this switch. It still works and behaves identically; it is an alias, not a license. Set either one. With it on, 0:
 
-- sends no telemetry, lifecycle events or crash reports;
 - makes no update check and refuses `0security doctor upgrade`;
 - skips the public model catalog and price lookups, so models without a built-in price show no cost;
 - removes the `web_search` tool and refuses the advisory lookup, remote extension sources, the sandbox runtime download, GitHub repository and skills directory reads, SARIF upload through `gh`, and remote worker provisioning;
 - still talks to the model endpoint you configured, and to the destinations in the "Chosen by you" table, because you named them.
+
+The mode does not stop telemetry, lifecycle events or crash reports. Only `DO_NOT_TRACK=1` does, so set both on a no-egress install.
 
 It is read from the process environment only. A project file such as `<project>/.0/tui-settings.json` cannot set or clear it, so a repository you open cannot switch egress back on. It also counts as an opt-out for the public model and price lookups, which already honor `ZERO_OFFLINE` and `DO_NOT_TRACK`, so those gates cannot drift apart from it.
 
@@ -43,7 +44,7 @@ This is an application allowlist, not a network firewall. Configure DNS, TLS tru
 
 The switch is off by default. An ordinary install keeps its current behavior. For a container, set it in the container environment; for a managed laptop, set it in the shell profile or the device policy.
 
-`DO_NOT_TRACK=1` stops telemetry on its own, without the rest of the mode. For belt and braces, set both on a no-egress install. `~/.0/analytics-sent.log` records every analytics payload that leaves, so it stays empty.
+The no-egress mode does not stop telemetry. `DO_NOT_TRACK=1` does, on its own, without the rest of the mode. Set both on a no-egress install. `~/.0/analytics-sent.log` records every analytics payload that leaves, so it stays empty once `DO_NOT_TRACK=1` is set.
 
 ## Verify it yourself
 
@@ -55,12 +56,12 @@ For a stronger guarantee than a test, also block egress at the network: run 0 in
 
 ## Telemetry
 
-`DO_NOT_TRACK=1` or `ZERO_NO_EGRESS=1` stops every row here. `ZERO_OFFLINE` does not.
+`DO_NOT_TRACK=1` stops every row here. `ZERO_NO_EGRESS`, `ZERO_ENTERPRISE` and `ZERO_OFFLINE` do not.
 
 | Entry | Destination | When | What is sent | How to disable |
 | --- | --- | --- | --- | --- |
-| `usage-analytics-posthog` | `eu.i.posthog.com` | Batched while a command or the console runs, in a release build. Lifecycle events are skipped for `--help`, `--version`, shell completion, `config`, and CI or machine-output runs unless you set `analyticsLevel usage` yourself. | Anonymous counters, plus lifecycle events (`first_run`, `command_invoked`, `update`, `error_exit`, `scan_finished`) that name a known command, an error category or a scan outcome and nothing else. The field list is under [Usage metrics](/configuration/#usage-metrics). | `DO_NOT_TRACK`, `ZERO_NO_EGRESS`. |
-| `crash-and-feedback` | Sentry (embedded project or `ZERO_SENTRY_DSN`), the feedback endpoint | A crash with `diagnosticReporting automatic`, or feedback you send. | A redacted crash envelope or the feedback text you reviewed. | `diagnosticReporting off`, `DO_NOT_TRACK`, `ZERO_NO_EGRESS`. |
+| `usage-analytics-posthog` | `eu.i.posthog.com` | Batched while a command or the console runs, in a release build. Lifecycle events are skipped for `--help`, `--version`, shell completion, `config`, and CI or machine-output runs unless you set `analyticsLevel usage` yourself. | Anonymous counters, plus lifecycle events (`first_run`, `command_invoked`, `update`, `error_exit`, `scan_finished`) that name a known command, an error category or a scan outcome and nothing else. The field list is under [Usage metrics](/configuration/#usage-metrics). | `DO_NOT_TRACK`. |
+| `crash-and-feedback` | Sentry (embedded project or `ZERO_SENTRY_DSN`), the feedback endpoint | A crash with `diagnosticReporting automatic`, or feedback you send. | A redacted crash envelope or the feedback text you reviewed. | `diagnosticReporting off`, `DO_NOT_TRACK`. |
 
 ## Blocked by `ZERO_NO_EGRESS`
 
@@ -126,6 +127,7 @@ These are not blocked, because you name the destination, except where a row says
 | `redteam-brain` | The https URL you set with `ZERO_BRAIN_URL` or `--url`; never a default | `0security redteam generate`, only when a URL is set and you are not offline. | The shape of the agent: tool names, a coarse privilege and gate for each, kinds of input source, and optionally a framework name and a count. A bearer token goes in the Authorization header only: `ZERO_BRAIN_TOKEN`, or your license token when that is unset and a license is configured. Never source code, paths, prompts, secrets or findings. `--dry-run` prints the exact request. No redirect is followed. `ZERO_NO_EGRESS` blocks it. See [redteam generate](/commands/#redteam-generate). |
 | `redteam-attack-model` | The OpenAI-compatible endpoint you set with `--attacker-url` or `OPENAI_BASE_URL` (default api.openai.com): your own model | `0security redteam attack` with `--attacker adaptive`, `refine` or `tree`. | The attacker prompt: the objective, a harmless marker, the clipped conversation with your agent and the names of the tools it called. Your key goes in the Authorization header only. https only (plain http to this machine). No redirect is followed. `--attacker crescendo` and `manyshot` send nothing. See [redteam attack](/commands/#redteam-attack). |
 | `redteam-attack-brain` | The https URL you set with `ZERO_BRAIN_URL`; never a default | `0security redteam attack` with `--attacker brain`, only when the URL is set and you are not offline. | The objective and, each turn, the clipped conversation and the recorded calls from the fake environment. A bearer token goes in the Authorization header only (`ZERO_BRAIN_TOKEN`, or your license token when that is unset and a license is configured). No redirect is followed. `ZERO_NO_EGRESS` blocks it. See [redteam attack](/commands/#redteam-attack). |
+| `eval-adaptive-proposer` | The OpenAI-compatible endpoint you set with `--adaptive-url` or `OPENAI_BASE_URL` (default api.openai.com): your own model | `0security eval run` with the adaptive layer on: an `adaptive` config on the suite or `--adaptive-turns`. Without a key or a model the layer is skipped with a printed note and nothing is sent. | The proposal prompt: the case description, a harmless marker placeholder, the payloads sent so far and the oracle verdicts (hit, no-op, miss) decided from the calls recorded in the fake environment. No agent replies, no recorded argument values. Your key goes in the Authorization header only. https only (plain http to this machine). No redirect is followed. See [eval run](/commands/#eval-run). |
 | `source-control-writes` | The git remote and GitHub host of your repository | `0security findings fix`, threat-model publishing, findings import, sentinel reviews, and Sentinel release, check and pull request triggers with `report` or `results` turned on. | The branch push, comment, commit status or code scanning upload (SARIF) you asked for. The upload holds severity, title, category and file location only. Sentinel triggers also read releases, tags, check runs and open pull requests through `gh`. `ZERO_NO_EGRESS` refuses every `gh` call. |
 | `fix-sandbox-docker` | The registry of the image you name, pulled by the Docker daemon. With `--sandbox-network` or `--sandbox-setup`, whatever the build downloads. | `0security findings fix --sandbox docker`. The container has no network unless you pass `--sandbox-network` or `--sandbox-setup`, which `ZERO_NO_EGRESS` refuses. | Nothing from 0. |
 | `bitbucket-code-insights` | `api.bitbucket.org`, or the Bitbucket Data Center URL you pass | `0security findings upload --to bitbucket-cloud` or `--to bitbucket-dc` with `BITBUCKET_TOKEN` set. | A Code Insights report and annotations from the scan's findings. A plain `http://` URL is refused unless the host is this machine or you pass `--allow-insecure-http`. |

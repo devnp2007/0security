@@ -7,6 +7,32 @@ The 0 Action scans the files a pull request changes and uploads the result to Gi
 
 The action needs no server. It installs a verified release of `0security`, runs `0security scan --diff`, and uploads the SARIF file with `0security findings upload`. With `mode: sbom` it checks your dependencies instead.
 
+## Set up CI in one command
+
+`0security ci init` writes the workflow below for you, free and with no account. Run it in a GitHub repository (the `origin` remote must be on github.com):
+
+```sh
+0security ci init            # print the workflow, write nothing
+0security ci init --write    # write .github/workflows/0security.yml
+0security ci init --pr       # open a setup pull request to review and merge
+```
+
+The workflow runs on `pull_request` (never `pull_request_target`), asks only for `contents: read` and `security-events: write`, pins the action and `actions/checkout` by full commit SHA, scans only what the pull request changes, cancels a run that a newer push replaces, and uploads the findings to code scanning. `--fail-on <severity>` sets the gate (default `high`) and `--model <id>` the model. The command refuses to replace an existing workflow unless you pass `--force`. With `--format json` it prints `{path, content, written, pullRequest?}`.
+
+`--pr` uses a separate git work tree on the branch `0/ci-init`, commits only the workflow, pushes it and opens the pull request with `gh`, the same way `threat-model --pr` does. Your working tree is not touched, and nothing is merged. The command makes no network call of its own and sends nothing to 0security; the action version is built into the CLI release you run, so the pin can trail the newest release by one.
+
+The model key is a repository secret that you add yourself. The workflow reads `OPENAI_API_KEY` by default; use `--key-env ANTHROPIC_API_KEY` for another provider and `--secret <NAME>` to store it under a different secret name. The command never reads, prints or sets the key. It prints the line to run:
+
+```sh
+gh secret set OPENAI_API_KEY --repo your-org/your-repo
+```
+
+Pull requests from forks get no repository secrets, so the workflow skips them instead of failing. To scan fork pull requests you need a different design, such as a scan that a maintainer starts after reading the change. Do not switch the trigger to `pull_request_target`.
+
+Other hosts (Bitbucket, GitLab, Jenkins, Azure Pipelines) are not supported by `ci init` yet. Use the [recipes below](#bitbucket-jenkins-and-azure-pipelines).
+
+The workflow `ci init` writes is this one, hardened and with the SHA pins:
+
 ```yaml
 name: 0 security
 on: pull_request
@@ -454,7 +480,7 @@ jobs:
 Keep these boundaries:
 
 - Give the runner's machine identity access to the model, as in [Azure OpenAI](/models/#azure-openai) or an AWS role for [Amazon Bedrock](/models/#amazon-bedrock). No model key is stored in GitHub.
-- `ZERO_NO_EGRESS` keeps every automatic outbound call off, including telemetry and crash reports, except the model endpoint you configured and the destinations you name. `DO_NOT_TRACK` adds a second switch for telemetry. The upload step sends SARIF to GitHub with the job's token. See [Data flow](/data-flow/). A Sentinel can upload its findings the same way from your machine: see [Send findings to GitHub](/sentinels/#send-findings-to-github).
+- `ZERO_NO_EGRESS` keeps every automatic third-party call off except the model endpoint you configured and the destinations you name. It does not stop telemetry or crash reports: set `DO_NOT_TRACK` for those. The upload step sends SARIF to GitHub with the job's token. See [Data flow](/data-flow/). A Sentinel can upload its findings the same way from your machine: see [Send findings to GitHub](/sentinels/#send-findings-to-github).
 - Install `cosign` on the runner image, so the installer verifies the release [signature](/self-hosting/#verify-the-signature). Or put a pinned, verified binary in the runner image and skip the install.
 - Only run the job on trusted events. Do not run a self-hosted runner for pull requests from forks.
 
